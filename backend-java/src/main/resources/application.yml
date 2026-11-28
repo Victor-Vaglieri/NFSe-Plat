@@ -5,26 +5,38 @@ spring:
     property-naming-strategy: SNAKE_CASE
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: none
+    show-sql: false
     open-in-view: false
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_BYTES:10485760}B
+      max-request-size: 20MB
 
 server:
   port: ${SERVER_PORT:8080}
 
 app:
+  environment: ${ENVIRONMENT:development}
+  legacy-database-url: ${DATABASE_URL:}
   datasource:
     auth:
-      jdbc-url: ${DB_AUTH_URL:jdbc:sqlite:C:/Users/victo/Desktop/NFSe/auth.db}
-      driver-class-name: org.sqlite.JDBC
+      jdbc-url: ${DB_AUTH_URL:}
+      alias-url: ${AUTH_DATABASE_URL:}
     app:
-      jdbc-url: ${DB_APP_URL:jdbc:sqlite:C:/Users/victo/Desktop/NFSe/nfse.db}
-      driver-class-name: org.sqlite.JDBC
+      jdbc-url: ${DB_APP_URL:}
+      alias-url: ${APP_DATABASE_URL:}
 
 jwt:
-  secret: ${JWT_SECRET:supersecretkey-change-this-in-production}
-  expiration: ${JWT_EXPIRATION_MS:10080000}
+  secret: ${JWT_SECRET:}
+  alias-secret: ${SECRET_KEY:}
+  previous-secret: ${PREVIOUS_JWT_SECRET:}
+  previous-alias-secret: ${PREVIOUS_SECRET_KEY:}
+  expiration-ms: ${JWT_EXPIRATION_MS:}
+  expire-minutes: ${ACCESS_TOKEN_EXPIRE_MINUTES:}
 
-# Pasta de uploads customizável
 app-config:
-  upload-dir: ${UPLOAD_DIR:C:/Users/victo/Desktop/NFSe/uploads}
+  upload-dir: ${UPLOAD_DIR:}
+  max-upload-bytes: ${MAX_UPLOAD_BYTES:10485760}
+  max-pdf-pages: ${MAX_PDF_PAGES:20}
+  ocr-timeout-seconds: ${OCR_TIMEOUT_SECONDS:30}

@@ -2,6 +2,8 @@ package com.nfse.saas.models.auth;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 @Table(name = "users")
@@ -23,16 +25,33 @@ public class User {
     @Column(name = "full_name")
     private String fullName;
 
+    @Column(name = "role", nullable = false)
+    private String role = "MEMBER";
+
     @Column(name = "is_active")
     private Boolean isActive = true;
 
     @Column(name = "is_superuser")
     private Boolean isSuperuser = false;
 
-    @Column(name = "created_at", insertable = false, updatable = false)
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
-    // Getters and Setters
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
+        }
+        if (role == null || role.isBlank()) {
+            role = "MEMBER";
+        }
+        if (isActive == null) {
+            isActive = true;
+        }
+        if (isSuperuser == null) {
+            isSuperuser = false;
+        }
+    }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -44,6 +63,8 @@ public class User {
     public void setHashedPassword(String hashedPassword) { this.hashedPassword = hashedPassword; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role = role; }
     public Boolean getIsActive() { return isActive; }
     public void setIsActive(Boolean isActive) { this.isActive = isActive; }
     public Boolean getIsSuperuser() { return isSuperuser; }

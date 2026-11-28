@@ -1,13 +1,15 @@
 package com.nfse.saas;
 
+import com.nfse.saas.support.BaseJavaIntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
-class NfseSaasApplicationTests {
+import static org.assertj.core.api.Assertions.assertThat;
 
-	@Test
-	void contextLoads() {
-	}
+class NfseSaasApplicationTests extends BaseJavaIntegrationTest {
 
+    @Test
+    void contextLoads() {
+        assertThat(tenantRepository).isNotNull();
+        assertThat(invoiceRepository).isNotNull();
+    }
 }

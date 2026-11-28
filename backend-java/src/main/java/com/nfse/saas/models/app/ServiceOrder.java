@@ -32,8 +32,15 @@ public class ServiceOrder {
     @Column(name = "file_path")
     private String filePath;
 
-    @Column(name = "created_at", insertable = false, updatable = false, columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now(java.time.ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        }
+    }
 
     @OneToMany(mappedBy = "serviceOrder", fetch = FetchType.LAZY)
     private List<Invoice> invoices;
