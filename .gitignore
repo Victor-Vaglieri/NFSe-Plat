@@ -40,6 +40,8 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
+.coverage
+.coverage.*
 
 # Environments
 .env

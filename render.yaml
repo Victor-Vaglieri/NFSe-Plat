@@ -3,11 +3,30 @@ services:
     name: nfse-backend-python
     env: python
     buildCommand: "cd backend-python && pip install -r requirements.txt"
+    preDeployCommand: "cd backend-python && alembic -c alembic.ini -x target=auth upgrade head && alembic -c alembic.ini -x target=app upgrade head"
     startCommand: "cd backend-python && uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    disk:
+      name: nfse-uploads
+      mountPath: /var/data/nfse/uploads
+      sizeGB: 10
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.0
-      - key: DATABASE_URL
-        sync: false # Requires manual setup in Render Dashboard (e.g. Supabase URL)
+      - key: ENVIRONMENT
+        value: production
+      - key: AUTH_DATABASE_URL
+        sync: false # PostgreSQL connection string for Auth DB (users, tenants, invitations, sessions)
+      - key: APP_DATABASE_URL
+        sync: false # PostgreSQL connection string for App DB (contracts, service_orders, invoices, reports)
+      - key: UPLOAD_DIR
+        value: /var/data/nfse/uploads
       - key: SECRET_KEY
         generateValue: true
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false # Explicit allowlist, e.g. https://your-frontend.vercel.app
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: BILLING_MODE
+        value: SIMULATION

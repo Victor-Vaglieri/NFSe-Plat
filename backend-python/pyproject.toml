@@ -1,0 +1,23 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Baseline exclusions for untouched legacy files outside approved remediation scope
+extend-exclude = [
+    "app/api/integration.py",
+    "app/models/api_key.py",
+    "app/models/contract.py",
+    "app/models/report.py",
+    "app/models/service_order.py",
+    "generate_mock_cert.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]

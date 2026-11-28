@@ -1,105 +1,78 @@
 # VeVOn NFSe SaaS
 
-**VeVOn NFSe SaaS** é uma plataforma moderna e completa (Full-Stack) voltada para a gestão fiscal, contratos de serviço (Ordens de Serviço) e emissão de notas fiscais de serviço eletrônicas (NFS-e). O sistema inclui desde painéis gerenciais robustos até a exportação de dados para softwares contábeis via arquivos magnéticos SPED.
+**VeVOn NFSe SaaS** é uma plataforma Full-Stack voltada para gestão de notas fiscais de serviço (NFS-e), contratos, Ordens de Serviço (OS), fechamento gerencial mensal em PDF e exportação contábil.
 
-A plataforma apresenta um Front-end moderno (Dark Mode, Glassmorphism) construído em Next.js e Tailwind, com foco rigoroso em UI/UX e privacidade de dados, além de um backend flexível focado em processamento assíncrono e segurança.
+## 1. Visão Geral
 
-## 1. Visão Geral (O Problema)
+* **Para a Empresa:** Controle de contratos, Ordens de Serviço (OS), upload de notas fiscais em PDF com extração/OCR e módulo de **emissão simulada** (assinatura XML RSA-SHA256 com certificado de simulação, sem valor fiscal).
+* **Para a Contabilidade:** Relatórios gerenciais mensais em PDF (gráfico vetorial com `reportlab` e fusão de PDFs com `PyMuPDF`) e rota de exportação SPED em texto posicional.
 
-Gerenciar o faturamento mensal de serviços dezenas de clientes e gerar a contabilidade final de forma automatizada. 
-* **Para a Empresa:** Controle de Faturamento, Ordens de Serviço (OS) e emissão nativa (mock PKI) das notas (NFS-e).
-* **Para a Contabilidade:** Em vez de receber PDFs soltos ou faturamentos perdidos, a plataforma gera PDFs de fechamento vetoriais e emite o arquivo posicional SPED Fiscal (.txt) para integração perfeita com sistemas como Domínio Sistemas.
+> **Aviso de Escopo Fiscal e Segurança:**
+> - **Faturamento/Emissão (`BILLING_MODE=SIMULATION`):** A emissão nativa atual opera exclusivamente em modo de **simulação** (`status="SIMULADA"`, `is_simulated=True`, `fiscal_validity=false`). Notas simuladas são excluídas do faturamento fiscal confirmado e da exportação SPED. O modo `BILLING_MODE=PRODUCTION` permanece bloqueado (`503`) até a integração com provedor municipal e certificado A1 real.
+> - **SPED / EFD-Contribuições (Guia Prático v1.35 / `COD_VER=006` / PGE v6.2.0):** Suporte implementado no backend Python exclusivamente para **Lucro Presumido** (`COD_INC_TRIB=2`, `IND_REG_CUM=9`, `IND_ATIV=1` prestador de serviços; sem CPRB/Bloco P e sem instituição financeira/Bloco I) até a competência **`2026-12`**; períodos a partir de `2027-01` são rejeitados com `422` (NT RFB 13/2026). Exige metadados fiscais/contábeis validados via `GET/PUT /api/v1/tenant/fiscal-settings` (`TENANT_ADMIN`) e dados fiscais/participante/data de emissão explícitos nas notas elegíveis via `PATCH /api/v1/invoices/{invoice_id}/fiscal-data` (sem invenção de regras tributárias; notas `SIMULADA` excluídas).
 
-## 2. Roteiro e Fases de Desenvolvimento
+## 2. Arquitetura e Segurança (Backend Python)
 
-1. **Fase 1 (Core & Segurança) - CONCLUÍDA:** Autenticação robusta JWT, Isolamento Multi-tenant (cada empresa só enxerga seus dados via `tenant_cnpj`), e motor de Parser de PDF (Upload/Leitura).
-2. **Fase 2 (Migração e Resiliência) - CONCLUÍDA:** Integração da estrutura de Backends agnósticos (Java Spring Boot ou FastAPI Python) compartilhando o mesmo SQLite/File System.
-3. **Fase 3 (Contratos e Ordens de Serviço) - CONCLUÍDA:** O módulo de "Service Orders" e "Contracts", gerando uma arquitetura real de faturamento em lote.
-4. **Fase 4 (Módulo Emissor e Criptografia A1) - CONCLUÍDA:** Construção do motor de faturamento. Implementação de assinaturas digitais RSA-SHA256 (mock) simulando certificado e-CNPJ (A1) e geração de DANFE/PDF via Canvas (ReportLab).
-5. **Fase 4.5 (Relatórios Gerenciais e BI) - CONCLUÍDA:** Criação do motor de agregação (Fechamento Mensal) assíncrono com geração nativa de dashboards em PDF (gráfico de pizza vetorial) usando `reportlab` e fusão de PDF usando `PyMuPDF`. Cache reativo no banco de dados para prevenir DoS.
-6. **Fase 5 (SPED Fiscal e UX SaaS) - CONCLUÍDA:** Pivot de negócio para vertical única de serviços (NFS-e SaaS). Refatoração completa da UI/UX da aplicação inteira (Sidebars Modernas, Privacy Mode/Modo Ocultar Sensível). Criação do módulo de exportação SPED (.txt) em layout posicional estruturado para sistemas contábeis.
+* **Banco de Dados Separado & Migrações Alembic:** Dois bancos PostgreSQL em produção (`AUTH_DATABASE_URL` e `APP_DATABASE_URL`), gerenciados exclusivamente via **Alembic** (`alembic/versions_auth` e `alembic/versions_app`). A inicialização da API não executa auto-DDL (`create_all` removido).
+* **Autenticação por Cookies HttpOnly + CSRF:** Tokens de acesso curtos (`15 min`) e refresh tokens revogáveis armazenados em cookies `HttpOnly; Secure; SameSite=None` (compatível com Vercel -> Render), lista explícita `CORS_ALLOWED_ORIGINS` (`https://` obrigatório em produção), bootstrap `GET /api/v1/auth/csrf` e proteção CSRF double-submit (`X-CSRF-Token`) em requisições mutáveis.
+* **Onboarding Multi-Tenant Seguro:** Cadastro self-service de nova organização exige CNPJ válido (dígitos verificadores) e cria o primeiro usuário como `TENANT_ADMIN` (`is_superuser=False`) em transação atômica. Entrada em organização existente ocorre apenas via convite assinado/expirável emitido por `TENANT_ADMIN`. Em bancos legados migrados via `0002_auth_remediation`, usuários existentes recebem `role='MEMBER'` por princípio do menor privilégio (sem autopromoção); para tenants legados sem `is_superuser=True`, o operador deve promover explicitamente o administrador designado para `TENANT_ADMIN` por procedimento auditado no banco de autenticação antes de emitir convites ou configurar `/api/v1/tenant/fiscal-settings`.
+* **Armazenamento Privado de Documentos:** O diretório `UPLOAD_DIR` (em produção, Render Persistent Disk fora da raiz pública) nunca é exposto via `/uploads`. Downloads são servidos exclusivamente por endpoints autenticados com verificação de tenant e cabeçalho `X-Content-Type-Options: nosniff`.
+* **Uploads Limitados e Seguros:** Uploads em `POST /api/v1/invoices/upload` validam limite de bytes (`413`), extensão `.pdf`, cabeçalho mágico `%PDF-`, integridade estrutural, limite de páginas e timeout de OCR com limpeza automática em caso de falha.
+* **Consultas em SQL & Paginação:** Consultas mensais usam `COALESCE(issue_date, created_at)` com intervalo semiaberto `[início, próximo_mês)` e índices compostos; `GET /api/v1/invoices/` retorna array JSON paginado (`limit` padrão 50, máximo 200) com cabeçalho `X-Total-Count`.
 
-## 3. Tecnologias e Ferramentas (Stack)
+## 3. Stack Tecnológica
 
-* **Frontend (Next.js 14 / React):** Interface de usuário rica, Tailwind CSS (Glassmorphism, Dark/Light Mode, Interatividade de UI), TypeScript.
-* **Backend A (Python 3.12 / FastAPI):** Construção ideal para integração com bibliotecas de PDF e OCR (`PyMuPDF`, `reportlab`, `pytesseract`).
-* **Backend B (Java 21 / Spring Boot 3):** Reconstrução do backend para alta escalabilidade e tipagem forte em ambiente enterprise. Utiliza `Apache PDFBox`.
-* **Banco de Dados:** Padrão Microserviços (Auth DB e App DB) utilizando SQLite/PostgreSQL, mapeados via SQLAlchemy (Python) e Hibernate/JPA (Java).
+* **Frontend (`frontend/`):** Next.js 14 / React, Tailwind CSS, TypeScript.
+* **Backend Python (`backend-python/`):** Python 3.12, FastAPI, SQLAlchemy, Alembic, PyMuPDF, ReportLab, pytesseract, lxml, signxml.
+* **Backend Java (`backend-java/`):** Java 21, Spring Boot 3, JPA/Hibernate, Apache PDFBox.
+* **Banco de Dados:** PostgreSQL em produção (Auth DB + App DB separados); SQLite permitido apenas em desenvolvimento/testes.
 
-## 4. Estrutura do Projeto
+## 4. Variáveis de Ambiente (Backend Python)
 
-```text
-NFSe/
-├── frontend/             # Aplicação Next.js (Dashboard, SaaS UI Dark/Light)
-├── backend-python/       # API Core e Worker (SPED, Emissão, Fechamento)
-├── backend-java/         # API Core em Java Spring Boot (Fase 2)
-├── uploads/              # Diretório raiz para armazenamento (Compartilhado)
-├── auth.db               # Banco de dados central de Autenticação (Compartilhado)
-└── nfse.db               # Banco de dados de Aplicação / OS (Compartilhado)
+Configure `backend-python/.env` com base em `backend-python/.env.example` (em produção, ver `render.yaml`):
+
+| Variável | Obrigatória em Produção | Descrição |
+| :--- | :---: | :--- |
+| `ENVIRONMENT` | Sim | `development`, `test`, `staging` ou `production` |
+| `SECRET_KEY` | Sim | Segredo JWT com mínimo de 32 bytes (sem fallback padrão) |
+| `AUTH_DATABASE_URL` | Sim | URL PostgreSQL do banco de autenticação (`users`, `tenants`, `tenant_invitations`, sessões) |
+| `APP_DATABASE_URL` | Sim | URL PostgreSQL do banco de aplicação (`contracts`, `service_orders`, `invoices`, `reports`) |
+| `UPLOAD_DIR` | Sim | Diretório persistente fora da raiz web (ex.: `/var/data/nfse/uploads` no Render Persistent Disk) |
+| `CORS_ALLOWED_ORIGINS` | Sim | Lista explícita de origens permitidas (ex.: `https://app.vercel.app`; sem `*`) |
+| `COOKIE_SECURE` | Sim (`true`) | Flag `Secure` nos cookies de sessão |
+| `COOKIE_SAMESITE` | Sim (`none`) | Política `SameSite` (`none` para topologia cross-site Vercel/Render) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Não (`15`) | TTL do access token em minutos |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | Não (`7`) | TTL do refresh token revogável em dias |
+| `BILLING_MODE` | Sim (`SIMULATION`) | `SIMULATION` (ativo) ou `PRODUCTION` (bloqueado com `503`) |
+| `SIGNING_KEY_PATH` / `SIGNING_CERT_PATH` | Não | Caminhos da chave/certificado para assinatura XML em modo simulação |
+| `MAX_UPLOAD_BYTES` / `MAX_PDF_PAGES` / `OCR_TIMEOUT_SECONDS` | Não | Limites de proteção para uploads e OCR |
+
+## 5. Migrações, Execução e Testes (Python)
+
+```bash
+cd backend-python
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+# Aplicar migrações Alembic nos dois bancos (Auth e App)
+alembic -c alembic.ini -x target=auth upgrade head
+alembic -c alembic.ini -x target=app upgrade head
+
+# Executar API
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# Executar suíte automatizada de testes e linter (pyproject.toml exclui apenas arquivos legados intocados fora do escopo)
+pytest -v --cov=app --cov-report=term-missing
+ruff check app tests alembic
 ```
 
-## 5. Arquitetura e Fluxos
-
-A plataforma foi desenhada para executar perfeitamente com qualquer um dos Backends, e suporta fluxo complexo de agregação e geração de arquivos contábeis.
-
-### Fluxo de Fechamento & SPED
-```mermaid
-flowchart TD
-    UI[Frontend Next.js] --> |POST /reports/| BackgroundTask
-    UI --> |GET /sped/{mês}| DownloadSped
-    
-    BackgroundTask --> |SQL Alchemy| FetchInvoices[(App DB)]
-    BackgroundTask --> |PyMuPDF| MergePDFs(Merge de Anexos)
-    BackgroundTask --> |ReportLab| GenDashboard(Dashboard Vetorial PDF)
-    GenDashboard --> SaveFile[(Sistema de Arquivos)]
-    SaveFile --> |Salva Path| CacheDB[(Tabela de Cache 24h)]
-    
-    DownloadSped --> |String Posicional TXT| TXTGenerator[Layout SPED Fiscal]
-    TXTGenerator --> UI
-```
-
-## 6. Execução e Variáveis de Ambiente
-
-O projeto agora suporta troca de banco de dados (Ex: SQLite para PostgreSQL) e porta da API através do uso de variáveis de ambiente (`.env`).
-
-### Variáveis de Ambiente Necessárias
-1. **Frontend (`frontend/.env.local`):**
-   - `NEXT_PUBLIC_API_URL`: Rota da API (ex: `http://localhost:8080/api/v1` para Java ou `http://localhost:8000/api/v1` para Python).
-2. **Java (`backend-java/.env`):**
-   - `DB_AUTH_URL` e `DB_APP_URL`
-   - `JWT_SECRET` e `UPLOAD_DIR`
-3. **Python (`backend-python/.env`):**
-   - `AUTH_DATABASE_URL` e `APP_DATABASE_URL`
-   - `SECRET_KEY`
-
-### Passo a Passo
+### Frontend e Backend Java
 
 1. **Frontend (Next.js):**
-    ```bash
-    cd frontend
-    npm run dev
-    ```
-2. **Backend (Java):** 
-    ```bash
-    cd backend-java
-    ./mvnw spring-boot:run
-    ```
-3. **Backend (Python - Alternativa Recomendada):** 
-    ```bash
-    cd backend-python
-    venv\Scripts\activate
-    uvicorn app.main:app --host 0.0.0.0 --port 8000
-    ```
-
-## 7. Motivação e Escolhas Arquiteturais (Trade-offs)
-
-* **Privacy Mode Global (UI/UX):** Para resolver o problema de gravação de tela em call com clientes (apresentação do SaaS), o frontend introduziu um "Modo Privacidade" (Ícone do Olho) na barra superior que oblitera instantaneamente todos os valores monetários (`R$ ****,**`) e CPFs/CNPJs das tabelas, preservando LGPD e segredos de faturamento. Esse estado persiste via `localStorage`.
-* **Exportação SPED (.txt) Dinâmica:** Sistemas contábeis operam via arquivos de texto (tamanho fixo ou pipes `|`). O gerador SPED foi isolado numa rota dedicada, retornando diretamente um `.txt` codificado com suporte a download instantâneo via Browser Blob.
-* **PKI Mockada (Assinatura RSA):** Para demonstrar proficiência em segurança da informação sem depender de certificados A1 reais (pagos) ou instabilidade de homologação SEFAZ, o script `generate_mock_cert.py` emite chaves `.pem` e o backend assina o XML usando `signxml` (XML Signature).
-* **Cache Reativo e Prevenção de DoS (Relatórios):** A geração de Fechamento exige cálculos vetoriais. Para impedir o esgotamento de CPU, a `BackgroundTasks` joga a carga assíncrona, salva em disco e atualiza a referência na tabela `reports`. Requisições do mesmo mês num ciclo de 24 horas são interceptadas no banco em O(1), custando zero CPU extra.
-* **Interoperabilidade de Contratos (SNAKE_CASE Java):** O backend Java utiliza o `spring.jackson.property-naming-strategy: SNAKE_CASE` para equalizar a resposta dos DTOs com as respostas do Python, prevenindo a quebra de tipagem do frontend consumindo APIs diferentes.
-
-## 8. Próximos Passos (Backlog Futuro)
-
-* **Assinatura PKCS#12 Real:** Migrar a infraestrutura do simulador de RSA `.pem` para consumir certificados A1 `.pfx / .p12` de clientes em produção.
-* **Webhooks e Mensageria:** Integração com RabbitMQ / Redis Pub/Sub para notificar o frontend em tempo real (via SSE ou WebSocket) sobre a conclusão da geração dos relatórios massivos de fim de mês.
+   ```bash
+   cd frontend
+   npm run dev
+   ```
+2. **Backend Java (`backend-java/`):**
+   Configure `DB_AUTH_URL`, `DB_APP_URL`, `JWT_SECRET`, `UPLOAD_DIR` e execute `./mvnw spring-boot:run`.
