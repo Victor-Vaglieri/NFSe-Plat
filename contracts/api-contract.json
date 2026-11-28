@@ -1,0 +1,160 @@
+{
+  "version": "1.0.0",
+  "scope": "NFSe Item 12 - Shared Frontend, Python, and Java API Contract",
+  "authModes": {
+    "cookie": {
+      "backend": "python",
+      "credentials": "include",
+      "webStorageTokens": false,
+      "csrfHeader": "X-CSRF-Token",
+      "csrfBootstrap": {
+        "method": "GET",
+        "path": "/auth/csrf"
+      },
+      "login": {
+        "method": "POST",
+        "path": "/auth/login",
+        "responseFields": ["user", "csrf_token", "expires_in"]
+      },
+      "sessionBootstrap": {
+        "method": "GET",
+        "path": "/auth/me"
+      },
+      "refresh": {
+        "method": "POST",
+        "path": "/auth/refresh",
+        "singleFlight": true,
+        "requiresCsrf": true
+      },
+      "logout": {
+        "method": "POST",
+        "path": "/auth/logout",
+        "requiresCsrf": true
+      },
+      "capabilities": {
+        "canRegister": true,
+        "canToggleContractStatus": true,
+        "canAdvanceOsStatus": false
+      }
+    },
+    "bearer": {
+      "backend": "java",
+      "credentialsCrossOrigin": "omit",
+      "webStorageTokens": false,
+      "inMemoryOnly": true,
+      "reloadRequiresLogin": true,
+      "authHeader": "Authorization",
+      "csrfHeaderAllowed": false,
+      "login": {
+        "method": "POST",
+        "path": "/auth/login",
+        "responseFields": ["access_token"]
+      },
+      "sameOriginProxyRewrite": {
+        "envVar": "BACKEND_PROXY_TARGET",
+        "source": "/api/backend/:path*",
+        "reason": "Java SecurityConfig omits PATCH in CORS allowedMethods and omits exposedHeaders"
+      },
+      "capabilities": {
+        "canRegister": false,
+        "canToggleContractStatus": false,
+        "canAdvanceOsStatus": false
+      }
+    }
+  },
+  "trailingSlashRules": {
+    "required": [
+      "/api/v1/invoices/",
+      "/api/v1/contracts/",
+      "/api/v1/service-orders/",
+      "/api/v1/reports/"
+    ],
+    "forbidden": [
+      "/api/v1/invoices/upload",
+      "/api/v1/invoices/{id}/file",
+      "/api/v1/invoices/{id}/xml",
+      "/api/v1/invoices/{id}/fiscal-data",
+      "/api/v1/contracts/{id}/status",
+      "/api/v1/service-orders/{id}/file",
+      "/api/v1/reports/{id}/download",
+      "/api/v1/reports/sped/{YYYY-MM}",
+      "/api/v1/tenant/fiscal-settings",
+      "/api/v1/auth/login",
+      "/api/v1/auth/register",
+      "/api/v1/auth/me",
+      "/api/v1/auth/csrf",
+      "/api/v1/auth/refresh",
+      "/api/v1/auth/logout"
+    ]
+  },
+  "uploads": {
+    "invoice": {
+      "method": "POST",
+      "path": "/api/v1/invoices/upload",
+      "relativePath": "/invoices/upload",
+      "contentType": "multipart/form-data",
+      "fields": ["file", "service_order_id?"],
+      "allowedExtensions": [".pdf"],
+      "allowedMimeTypes": ["application/pdf"],
+      "maxBytes": 10485760,
+      "maxPages": 20,
+      "errorStatuses": [400, 401, 403, 404, 413, 415, 422, 504]
+    },
+    "serviceOrder": {
+      "method": "POST",
+      "path": "/api/v1/service-orders/",
+      "relativePath": "/service-orders/",
+      "contentType": "multipart/form-data",
+      "fields": ["contract_id", "description", "value", "file?"],
+      "allowedExtensions": [".pdf", ".png", ".jpg", ".jpeg"],
+      "allowedMimeTypes": ["application/pdf", "image/png", "image/jpeg"],
+      "maxBytes": 10485760,
+      "statuses": ["PENDING", "BILLED"]
+    }
+  },
+  "downloads": {
+    "requiredHeader": {
+      "X-Content-Type-Options": "nosniff"
+    },
+    "forbiddenPrefix": "/uploads/",
+    "routes": [
+      "/api/v1/invoices/{id}/file",
+      "/api/v1/invoices/{id}/xml",
+      "/api/v1/reports/{id}/download",
+      "/api/v1/service-orders/{id}/file",
+      "/api/v1/reports/sped/{YYYY-MM}"
+    ]
+  },
+  "tenantFiscalSettings": {
+    "routes": {
+      "get": "/api/v1/tenant/fiscal-settings",
+      "put": "/api/v1/tenant/fiscal-settings"
+    },
+    "allowedRoles": ["TENANT_ADMIN"],
+    "superuserAllowed": true,
+    "nonAdminStatus": 403,
+    "forbidTenantIdInPayload": true,
+    "h2Scope": {
+      "tax_regime": "LUCRO_PRESUMIDO",
+      "ind_ativ": "1",
+      "cprb_enabled": false,
+      "is_financial_institution": false,
+      "maxReferenceMonth": "2026-12"
+    }
+  },
+  "invoiceFiscalData": {
+    "route": "/api/v1/invoices/{id}/fiscal-data",
+    "method": "PATCH",
+    "simulatedBlockedStatus": 422,
+    "crossTenantStatus": 404,
+    "validRevenueCsts": ["01", "02", "04", "06", "07", "08", "09", "49"],
+    "m400Csts": ["04", "06", "07", "08", "09"],
+    "b2bParticipant": {
+      "allOrNothing": true,
+      "requiredCodPais": "01058",
+      "clearPayload": {
+        "recipient_cnpj": null
+      }
+    }
+  }
+}

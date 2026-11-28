@@ -22,7 +22,7 @@
 
 ## 3. Stack Tecnológica
 
-* **Frontend (`frontend/`):** Next.js 14 / React, Tailwind CSS, TypeScript.
+* **Frontend (`frontend/`):** Next.js 16 / React 19, Tailwind CSS 4, TypeScript.
 * **Backend Python (`backend-python/`):** Python 3.12, FastAPI, SQLAlchemy, Alembic, PyMuPDF, ReportLab, pytesseract, lxml, signxml.
 * **Backend Java (`backend-java/`):** Java 21, Spring Boot 3, JPA/Hibernate, Apache PDFBox.
 * **Banco de Dados:** PostgreSQL em produção (Auth DB + App DB separados); SQLite permitido apenas em desenvolvimento/testes.
@@ -69,10 +69,33 @@ ruff check app tests alembic
 
 ### Frontend e Backend Java
 
-1. **Frontend (Next.js):**
+1. **Frontend (`frontend/` — Next.js 16 / React 19):**
+   Configure `frontend/.env.local` com base em `frontend/.env.example`:
+
+   | Variável | Padrão / Exemplo | Descrição |
+   | :--- | :--- | :--- |
+   | `NEXT_PUBLIC_AUTH_MODE` | `cookie` \| `bearer` | `cookie` para Backend Python (HttpOnly + CSRF double-submit) ou `bearer` para Backend Java (JWT **exclusivamente em memória**; zero `localStorage`/`sessionStorage`, recarregar `F5` exige novo login) |
+   | `NEXT_PUBLIC_API_URL` | `http://localhost:8000/api/v1` | URL base da API v1. Em modo `bearer` (Java), recomenda-se `/api/backend/api/v1` em conjunto com `BACKEND_PROXY_TARGET` |
+   | `BACKEND_PROXY_TARGET` | *(opcional)* `http://localhost:8080` | Proxy same-origin em `frontend/next.config.ts` (`/api/backend/:path*` -> `${BACKEND_PROXY_TARGET}/:path*`), permitindo `PATCH /api/v1/invoices/{id}/fiscal-data` e leitura de cabeçalhos (`X-Total-Count`, `Content-Disposition`) no navegador contra o Backend Java sem alterar sua configuração de CORS |
+
+   * **Desenvolvimento local HTTP com Backend Python (`cookie`):** Em `http://localhost:3000` -> `http://localhost:8000`, configure no `backend-python/.env` `COOKIE_SECURE=false`, `COOKIE_SAMESITE=lax` e inclua `http://localhost:3000` em `CORS_ALLOWED_ORIGINS`. O cliente envia `credentials: "include"`, faz bootstrap de `X-CSRF-Token` via `GET /api/v1/auth/csrf`, aplica renovação single-flight em `401` (`POST /api/v1/auth/refresh`) e revoga a sessão no servidor em `POST /api/v1/auth/logout`.
+   * **Matriz de Funcionalidades (Python `cookie` vs. Java `bearer`):**
+     - **Autenticação & Sessão:** Python usa cookies `HttpOnly` + `X-CSRF-Token` + refresh/logout no servidor; Java usa `Authorization: Bearer <jwt>` apenas em memória (sem `localStorage`/`sessionStorage`; `F5` retorna ao `/login`).
+     - **Ações específicas de backend:** Em modo `bearer` (Java), o formulário self-service `/register` e o botão de alternar status de contrato (`PATCH /api/v1/contracts/{id}/status`) ficam ocultos/desabilitados por não existirem no backend Java. A antiga ação inexistente de avançar fase de OS foi removida em ambos os modos.
+     - **Uploads e Downloads Autenticados:** Upload de NFS-e (`POST /api/v1/invoices/upload`, sem barra final) aceita exclusivamente `.pdf` (`<= 10 MiB`, `<= 20` páginas) com feedback estruturado de erros (`400/413/415/422/504`); criação de OS (`POST /api/v1/service-orders/`) usa `multipart/form-data` com anexo opcional (`.pdf`, `.png`, `.jpg`, `.jpeg`, `<= 10 MiB`). Todos os downloads (`/invoices/{id}/file`, `/invoices/{id}/xml`, `/reports/{id}/download` com polling de `PENDING`, `/service-orders/{id}/file`, `/reports/sped/{YYYY-MM}`) usam `fetch` autenticado (zero links `/uploads/*`).
+     - **Contrato Compartilhado (`contracts/api-contract.json`):** Fixture canônica validada pelas suítes de contrato do Frontend (`npm test`), Backend Python (`pytest -v tests/test_shared_api_contract.py`) e Backend Java (`./mvnw test -Dtest=SharedApiContractTest`).
+     - **Telas Fiscais EFD-Contribuições (Escopo H2 — Lucro Presumido até `2026-12`):**
+       - `/fiscal-settings` (`GET/PUT /api/v1/tenant/fiscal-settings`): cadastro fiscal da organização e contabilista (Registro `0100`, DARF `M205`/`M605`), restrito a `TENANT_ADMIN` / `is_superuser` (`403` para `MEMBER`). Valores legados fora do escopo H2 são exibidos explicitamente sem substituição silenciosa, permitindo selecionar os valores suportados antes de salvar.
+       - Modal **"Dados Fiscais"** no `/dashboard` (`PATCH /api/v1/invoices/{id}/fiscal-data`): edição parcial de `issue_date`, tributação PIS/COFINS/ISS (`CST`, alíquotas, bases, `nat_rec`, `cod_item`, `cod_lst`) e participante B2B (`0150` tudo-ou-nada com limpeza atômica via `recipient_cnpj: null`). Bloqueado em notas `SIMULADA` e sem preenchimento automático de alíquotas/CSTs.
+
    ```bash
    cd frontend
-   npm run dev
+   npm ci
+   npm test               # Testes de contrato (Python cookie+CSRF & Java Bearer) + guardrails estáticos
+   npm run typecheck      # tsc --noEmit
+   npm run lint           # ESLint (Next.js 16 + TypeScript)
+   npm run build          # Build de produção Next.js
+   npm run dev            # Servidor local em http://localhost:3000
    ```
 2. **Backend Java (`backend-java/`):**
    * **Governança de Schema (Alembic-First):** O Alembic em `backend-python/` (`alembic -c alembic.ini -x target=auth upgrade head` e `-x target=app upgrade head`) é a única autoridade de schema para ambos os bancos (Auth e App). O runtime Java executa Hibernate com `ddl-auto: none` (zero auto-DDL em runtime).

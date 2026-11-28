@@ -32,6 +32,11 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# Ensure TypeScript modules under src/lib/ are tracked despite root Python lib/ ignore
+!/src/lib/
+!/src/lib/**
 
 # vercel
 .vercel
