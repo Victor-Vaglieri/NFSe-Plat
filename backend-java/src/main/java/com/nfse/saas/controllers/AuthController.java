@@ -2,14 +2,19 @@ package com.nfse.saas.controllers;
 
 import com.nfse.saas.dtos.JwtResponse;
 import com.nfse.saas.dtos.LoginRequest;
+import com.nfse.saas.models.auth.Tenant;
+import com.nfse.saas.models.auth.User;
+import com.nfse.saas.repositories.auth.TenantRepository;
+import com.nfse.saas.repositories.auth.UserRepository;
 import com.nfse.saas.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.Optional;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
@@ -17,19 +22,49 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     @Autowired
-    AuthenticationManager authenticationManager;
+    private UserRepository userRepository;
 
     @Autowired
-    JwtUtils jwtUtils;
+    private TenantRepository tenantRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtUtils jwtUtils;
 
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@RequestBody LoginRequest loginRequest) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword()));
+        if (loginRequest == null || loginRequest.getEmail() == null || loginRequest.getPassword() == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("detail", "E-mail ou senha inválidos."));
+        }
 
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-        String jwt = jwtUtils.generateJwtToken(authentication);
+        String normalizedEmail = loginRequest.getEmail().trim().toLowerCase();
+        Optional<User> userOpt = userRepository.findByEmailIgnoreCase(normalizedEmail);
+        if (userOpt.isEmpty() || !passwordEncoder.matches(loginRequest.getPassword(), userOpt.get().getHashedPassword())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("detail", "E-mail ou senha inválidos."));
+        }
 
+        User user = userOpt.get();
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("detail", "Usuário inativo."));
+        }
+
+        if (user.getTenantId() == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("detail", "Organização inativa."));
+        }
+
+        Optional<Tenant> tenantOpt = tenantRepository.findById(user.getTenantId());
+        if (tenantOpt.isEmpty() || !Boolean.TRUE.equals(tenantOpt.get().getIsActive())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("detail", "Organização inativa."));
+        }
+
+        String jwt = jwtUtils.generateAccessToken(user);
         return ResponseEntity.ok(new JwtResponse(jwt));
     }
 }

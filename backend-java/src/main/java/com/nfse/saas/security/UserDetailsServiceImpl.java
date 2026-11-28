@@ -16,11 +16,18 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     private UserRepository userRepository;
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        User user = userRepository.findByEmail(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User Not Found with email: " + username));
+        String normalized = username == null ? "" : username.trim().toLowerCase();
+        User user = userRepository.findByEmailIgnoreCase(normalized)
+                .orElseThrow(() -> new UsernameNotFoundException("User Not Found with email: " + normalized));
+        return UserDetailsImpl.build(user);
+    }
 
+    @Transactional(readOnly = true)
+    public UserDetailsImpl loadUserById(Long userId) throws UsernameNotFoundException {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UsernameNotFoundException("User Not Found with id: " + userId));
         return UserDetailsImpl.build(user);
     }
 }

@@ -1,5 +1,6 @@
 package com.nfse.saas.services;
 
+import jakarta.annotation.PreDestroy;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -7,13 +8,59 @@ import org.springframework.stereotype.Service;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class PdfExtractionService {
+
+    public static class PdfExtractionTimeoutException extends RuntimeException {
+        public PdfExtractionTimeoutException(String message) {
+            super(message);
+        }
+    }
+
+    private final ExecutorService executor = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "nfse-pdf-extract");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdownNow();
+    }
+
+    public String extractTextFromPdfBounded(File pdfFile, int timeoutSeconds) throws IOException {
+        Future<String> future = executor.submit(() -> extractTextFromPdf(pdfFile));
+        try {
+            return future.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw new PdfExtractionTimeoutException("Tempo limite excedido ao extrair texto do PDF.");
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new PdfExtractionTimeoutException("Extração de texto do PDF interrompida.");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException ioe) {
+                throw ioe;
+            }
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new IOException("Falha ao extrair texto do PDF.", cause);
+        }
+    }
 
     public String extractTextFromPdf(File pdfFile) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdfFile)) {
@@ -24,13 +71,14 @@ public class PdfExtractionService {
 
     public Map<String, Object> parseNfseData(String rawText) {
         Map<String, Object> data = new HashMap<>();
-        data.put("raw_text", rawText);
+        String safeRaw = rawText != null ? rawText : "";
+        data.put("raw_text", safeRaw);
         data.put("total_value", 0.0);
 
-        String cleanText = rawText.toUpperCase();
+        String cleanText = safeRaw.toUpperCase();
 
         // Extract Invoice Number
-        Pattern numberPattern = Pattern.compile("(?:N[UÚ]MERO DA NOTA|NOTA FISCAL N[°ºO]|NFS-E N[°ºO])\\s*:?\\s*(\\d+)");
+        Pattern numberPattern = Pattern.compile("(?:N[UÚ]MERO DA NOTA|NOTA FISCAL N[°ºO]?|NFS-E N[°ºO]?)\\s*:?\\s*(\\d+)");
         Matcher numberMatcher = numberPattern.matcher(cleanText);
         if (numberMatcher.find()) {
             data.put("invoice_number", numberMatcher.group(1));
@@ -58,7 +106,7 @@ public class PdfExtractionService {
             try {
                 double val = Double.parseDouble(valStr);
                 if (val > maxVal) maxVal = val;
-            } catch (Exception e) {}
+            } catch (Exception ignored) {}
         }
         if (maxVal > 0.0) data.put("total_value", maxVal);
 
