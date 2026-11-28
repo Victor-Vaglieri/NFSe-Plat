@@ -75,4 +75,17 @@ ruff check app tests alembic
    npm run dev
    ```
 2. **Backend Java (`backend-java/`):**
-   Configure `DB_AUTH_URL`, `DB_APP_URL`, `JWT_SECRET`, `UPLOAD_DIR` e execute `./mvnw spring-boot:run`.
+   * **Governança de Schema (Alembic-First):** O Alembic em `backend-python/` (`alembic -c alembic.ini -x target=auth upgrade head` e `-x target=app upgrade head`) é a única autoridade de schema para ambos os bancos (Auth e App). O runtime Java executa Hibernate com `ddl-auto: none` (zero auto-DDL em runtime).
+   * **Variáveis de Ambiente e Precedência (Fail-Fast em Conflito):** O backend Java aceita seus nomes primários e os aliases compatíveis com Python/Render; se ambos forem definidos com valores efetivos diferentes, a inicialização falha imediatamente:
+     - `ENVIRONMENT`: `development`, `test`, `staging` ou `production` (padrão `development`).
+     - `DB_AUTH_URL` / `AUTH_DATABASE_URL` e `DB_APP_URL` / `APP_DATABASE_URL`: aceitam `jdbc:postgresql://`, `postgres://`, `postgresql://` (e `jdbc:sqlite:` / `sqlite:///` apenas fora de produção). Em `ENVIRONMENT=production`, exige PostgreSQL explícito nos dois bancos (rejeita SQLite e o legado `DATABASE_URL` único).
+     - `JWT_SECRET` / `SECRET_KEY` (obrigatório, >= 32 bytes UTF-8, sem fallback padrão) e `PREVIOUS_JWT_SECRET` / `PREVIOUS_SECRET_KEY` (rotação opcional); `JWT_EXPIRATION_MS` / `ACCESS_TOKEN_EXPIRE_MINUTES` (padrão `900000` ms / `15` min). Mantém autenticação Bearer (`Authorization: Bearer <jwt>` com `sub=user_id`).
+     - `UPLOAD_DIR`: em `ENVIRONMENT=production`, é obrigatório informar um caminho **absoluto** fora de qualquer raiz web/pública/estática (`public`, `static`, `webapp`, `wwwroot`, `htdocs`, `www`, `META-INF/resources`, `frontend/public` ou `spring.web.resources.static-locations`); o deploy em produção **deve montar um volume persistente** (ex.: Render Persistent Disk em `/var/data/nfse/uploads`) — contrato operacional de infraestrutura, pois a persistência do volume entre reinícios de contêiner não é verificável apenas pelo filesystem local. Em dev/test o padrão é `../uploads`. Limites: `MAX_UPLOAD_BYTES` (`10485760`), `MAX_PDF_PAGES` (`20`), `OCR_TIMEOUT_SECONDS` (`30`). Uploads de NFS-e aceitam somente PDF com extração de texto via PDFBox (sem OCR); anexos de OS aceitam PDF, PNG e JPG.
+     - **SPED / EFD-Contribuições:** Paridade com o contrato Lucro Presumido (`COD_VER=006`, até `2026-12`, exclusão de `SIMULADA`, `GET/PUT /api/v1/tenant/fiscal-settings` para `TENANT_ADMIN` e `PATCH /api/v1/invoices/{invoice_id}/fiscal-data`).
+   * **Execução e Testes:**
+     ```bash
+     cd backend-java
+     # Garanta migrações Alembic aplicadas previamente em Auth e App DB
+     ./mvnw test            # Windows: .\mvnw.cmd test
+     ./mvnw spring-boot:run
+     ```

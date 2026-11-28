@@ -1,21 +1,16 @@
 package com.nfse.saas.controllers;
 
-import java.time.LocalDateTime;
-import java.util.List;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
+import com.nfse.saas.dtos.ContractResponse;
 import com.nfse.saas.models.app.Contract;
 import com.nfse.saas.repositories.app.ContractRepository;
 import com.nfse.saas.security.UserDetailsImpl;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.List;
 
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
@@ -26,23 +21,24 @@ public class ContractController {
     private ContractRepository contractRepository;
 
     @GetMapping("/")
-    public ResponseEntity<List<Contract>> getContracts() {
+    public ResponseEntity<List<ContractResponse>> getContracts() {
         UserDetailsImpl userDetails = (UserDetailsImpl) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        return ResponseEntity.ok(contractRepository.findByTenantId(userDetails.getTenantId()));
+        List<ContractResponse> responses = contractRepository.findByTenantId(userDetails.getTenantId()).stream()
+                .map(ContractResponse::fromEntity)
+                .toList();
+        return ResponseEntity.ok(responses);
     }
 
     @PostMapping("/")
-    public ResponseEntity<Contract> createContract(@RequestBody Contract contract) {
+    public ResponseEntity<ContractResponse> createContract(@RequestBody Contract contract) {
         UserDetailsImpl userDetails = (UserDetailsImpl) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        contract.setId(null);
         contract.setTenantId(userDetails.getTenantId());
         contract.setStatus("ACTIVE");
-        
-        // Handle dates properly in real world, ignoring strict validations for brevity
         if (contract.getStartDate() == null) {
             contract.setStartDate(LocalDateTime.now());
         }
-        
         Contract saved = contractRepository.save(contract);
-        return ResponseEntity.ok(saved);
+        return ResponseEntity.ok(ContractResponse.fromEntity(saved));
     }
 }
